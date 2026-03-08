@@ -30,22 +30,36 @@ app.get("/", (req, res) => {
 });
 
 // --- MOVIE PUBLISHING ---
-app.post("/movies", upload.single("image"), async (req, res) => {
+app.post("/movies", upload.fields([{ name: 'image', maxCount: 1 }, { name: 'video', maxCount: 1 }]), async (req, res) => {
   console.log("Processing Movie Upload...");
   try {
-    const { title, genres, year, description, duration } = req.body;
+    const { title, genres, year, description, duration, age } = req.body;
+    
+    // Type casting because upload.fields uses a different dictionary format
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] };
 
-    if (!req.file || !title) {
+    if (!files?.image?.[0] || !title) {
       return res.status(400).json({ error: "Missing Title or Poster Image" });
     }
 
-    // 1. ImageKit Upload
-    console.log("- Sending to ImageKit...");
+    // 1. ImageKit Upload (Poster)
+    console.log("- Sending Poster to ImageKit...");
     const uploadPoster = await imagekit.upload({
-      file: req.file.buffer,
+      file: files.image[0].buffer,
       fileName: `poster-${Date.now()}`,
       folder: "/posters",
     });
+
+    // 1.5 ImageKit Upload (Video) - Optional
+    let uploadVideo: any = null;
+    if (files?.video?.[0]) {
+      console.log("- Sending Video to ImageKit...");
+      uploadVideo = await imagekit.upload({
+        file: files.video[0].buffer,
+        fileName: `video-${Date.now()}`,
+        folder: "/videos",
+      });
+    }
 
     // 2. Firestore Storage
     console.log("- Saving to Firestore...");
@@ -55,8 +69,11 @@ app.post("/movies", upload.single("image"), async (req, res) => {
       year: year || "2026",
       description: description || "",
       duration: duration || "Unknown",
+      age: age || "13+", // Age rating
       posterUrl: uploadPoster.url,
       posterId: uploadPoster.fileId,
+      videoUrl: uploadVideo?.url || "", // Store the video URL
+      videoId: uploadVideo?.fileId || "",
       createdAt: new Date().toISOString(),
     };
 
